@@ -85,6 +85,14 @@ describe("builder keys", () => {
     expect(store.builder.dump()).toContain(sha256(KEY));
   });
 
+  it("stop at 20 per campaign until one is removed", async () => {
+    for (let i = 1; i < 20; i++) await newKey(`Key ${i}`); // beforeEach made the first
+    const r = await dm("/api/builder-admin/key-create", { label: "One too many", days: 30, noSecrets: false });
+    expect(r.status).toBe(400);
+    expect(r.data.error).toMatch(/20 keys/);
+    expect((await dm("/api/builder-admin/status")).data.keys).toHaveLength(20);
+  });
+
   it("start with builder access off in a new campaign", async () => {
     store = createMemoryStore();
     await store.overwrite(GAME, seedGame(GAME), []);

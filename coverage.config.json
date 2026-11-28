@@ -1,0 +1,6 @@
+{
+  "changedLines": 95,
+  "gated": ["src/shared", "src/server"],
+  "floors": { "src/shared": 91.5, "src/server": 92.5 },
+  "report": ["worker", "src/client"]
+}
