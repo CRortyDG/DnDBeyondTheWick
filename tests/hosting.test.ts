@@ -31,6 +31,17 @@ describe("hosting costs", () => {
     expect(big.lines[0].cost).toBeGreaterThanOrEqual(big.lines.at(-1)!.cost);
   });
 
+  it("bills stored pictures and saved data only past what's included", () => {
+    const GBb = 1024 * MB;
+    // 100 campaigns at 0.2 GB of pictures = 20 GB; 10 GB of R2 is included at $0.015 a GB.
+    const r2 = projectMonthly(ZERO_USAGE, 0, 0.2 * GBb, 100).lines.find((l) => l.id === "r2");
+    expect(r2!.cost).toBeCloseTo(10 * 0.015, 6);
+    expect(projectMonthly(ZERO_USAGE, 0, 0.05 * GBb, 100).lines.find((l) => l.id === "r2")).toBeUndefined();
+    // Saved game data: 5 GB included at $0.20 a GB.
+    const sqlite = projectMonthly(ZERO_USAGE, 0.1 * GBb, 0, 100).lines.find((l) => l.id === "sqlite");
+    expect(sqlite!.cost).toBeCloseTo(5 * 0.2, 6);
+  });
+
   it("says how many busy days fit on the free tier, and which limit is first", () => {
     const fit = freeDayFit(NIGHT, 2 * MB);
     expect(fit.limit).toBe("Worker requests");

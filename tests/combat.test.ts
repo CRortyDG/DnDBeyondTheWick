@@ -144,6 +144,26 @@ describe("turns", () => {
     expect(byName(g, "Ash").deathSaves).toEqual({ ok: 0, fail: 0 });
   });
 
+  it("death saves: only from 0 HP on the phone, never for monsters, and a nat 20 gets you up", () => {
+    let g = begun();
+    const ash = byName(g, "Ash");
+    ({ state: g } = run(g, [[{ type: "me.hp", max: 20, cur: 20 }, as("p2")]]));
+    expect(() => run(g, [[{ type: "me.deathSave", mark: "fail" }, as("p2")]])).toThrow(/not at 0 HP/);
+    const gremlin = byName(g, "Pudding Gremlin A");
+    expect(() => run(g, [{ type: "fight.deathSave", combatantId: gremlin.id, mark: "fail" }])).toThrow(/Only players and companions/);
+    ({ state: g } = run(g, [
+      { type: "fight.hp", combatantIds: [ash.id], mode: "damage", amount: 25 },
+      [{ type: "me.deathSave", mark: "ok" }, as("p2")],
+      [{ type: "me.deathSave", mark: "fail" }, as("p2")],
+      { type: "fight.deathSave", combatantId: ash.id, mark: "fail" },
+      { type: "fight.deathSave", combatantId: ash.id, mark: "unfail" },
+    ]));
+    expect(byName(g, "Ash").deathSaves).toEqual({ ok: 1, fail: 1 });
+    ({ state: g } = run(g, [[{ type: "me.deathSave", mark: "nat20" }, as("p2")]]));
+    expect(byName(g, "Ash").deathSaves).toBeUndefined();
+    expect(g.players.find((p) => p.id === "p2")!.hp?.cur).toBe(1);
+  });
+
   it("only the current player can end their turn from the phone", () => {
     let g = begun();
     expect(() => run(g, [[{ type: "me.endTurn" }, as("p2")]])).toThrow(/not your turn/);
