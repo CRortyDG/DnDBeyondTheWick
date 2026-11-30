@@ -1,0 +1,8 @@
+# Only /about is meant for search engines and AI tools. Game pages send noindex.
+User-agent: *
+Allow: /about
+Disallow: /api/
+Disallow: /i/
+Disallow: /arrive
+
+Sitemap: https://dnd.calebs.garden/sitemap.xml

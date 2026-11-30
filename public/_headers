@@ -5,3 +5,9 @@
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
   Content-Security-Policy: frame-ancestors 'self'
+
+# The about page is the one page search engines and AI tools may read. Every game page stays noindex.
+/about
+  ! X-Robots-Tag
+/about/*
+  ! X-Robots-Tag
