@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleApi } from "@/server/api";
 import { execute } from "@/server/game";
 import { createMemoryStore, type MemoryStore } from "@/server/store";
-import { arrivalStatus, opensOnSeat, playerByToken, projectArrival } from "@/shared/arrival";
+import { arrivalPath, arrivalStatus, genericArrivalPath, opensOnSeat, playerByToken, projectArrival } from "@/shared/arrival";
 import { projectDm, projectPlayer, projectTv } from "@/shared/projection";
 import { seedGame } from "@/shared/seed";
 import type { GameState } from "@/shared/types";
@@ -194,13 +194,24 @@ describe("players' other screens", () => {
   });
 });
 
+describe("Arrival link paths", () => {
+  it("leave the code off for the original campaign and carry it for any other", () => {
+    expect(arrivalPath("candlefair", "tok")).toBe("/arrive/tok");
+    expect(genericArrivalPath("candlefair")).toBe("/arrive");
+    expect(arrivalPath("bell-under-marrowmere", "tok")).toBe("/arrive/tok?game=bell-under-marrowmere");
+    expect(genericArrivalPath("a b&c")).toBe("/arrive?game=a%20b%26c");
+  });
+});
+
 describe("link previews", () => {
   it("are the same for everyone and carry no player data", async () => {
     // The preview tags are static in arrive.html, so they can't vary by player.
     const html = fs.readFileSync(path.join(process.cwd(), "arrive.html"), "utf8");
-    expect(html).toContain('<meta property="og:title" content="Tales from the Flickering Candle" />');
-    expect(html).toContain('<meta property="og:description" content="Four days out of Baldur’s Gate…" />');
-    expect(html).toContain('content="/arrival/og.jpg"');
+    // Check the tags are there and filled in, not their exact wording, so copy edits don't break this.
+    const meta = (prop: string) => new RegExp(`<meta property="${prop}" content="([^"]+)"`).exec(html)?.[1];
+    expect(meta("og:title")).toBeTruthy();
+    expect(meta("og:description")).toBeTruthy();
+    expect(meta("og:image")).toMatch(/\/arrival\/og\.jpg$/);
     const s = await state();
     for (const p of s.players) {
       expect(html).not.toContain(p.name);

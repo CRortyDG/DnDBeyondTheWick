@@ -18,10 +18,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the coverage check diffs against the base branch
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      - name: Tests with coverage
+        run: npm run coverage
+      - name: Coverage check (folder floors, and 95% of changed lines on PRs)
+        run: node scripts/coverage-check.mjs ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}

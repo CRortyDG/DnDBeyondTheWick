@@ -281,10 +281,19 @@ describe("ambient scenes", () => {
       expect(moving.length, a.id).toBeLessThanOrEqual(40);
     }
     const css = readFileSync("src/client/globals.css", "utf8");
-    const block = css.slice(css.indexOf("ambient scenes (src/client/scenes/Ambient.tsx)"));
-    expect(block).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.ambient \*,\s*\.ambient-caption\s*\{\s*animation: none !important;/);
+    // Just this section of the stylesheet, with whitespace squashed so reformatting doesn't matter.
+    const start = css.indexOf("ambient scenes (src/client/scenes/Ambient.tsx)");
+    expect(start).toBeGreaterThan(-1);
+    const next = css.indexOf("/* ----------", start);
+    const block = css.slice(start, next === -1 ? undefined : next);
+    const flat = block.replace(/\s+/g, " ");
+    const reduce = flat.slice(flat.indexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(reduce.length, "a reduce-motion block").toBeLessThan(flat.length);
+    expect(reduce).toMatch(/\.ambient \*[^{]*\{[^}]*animation: none/);
+    expect(reduce).toMatch(/\.ambient-caption[^{]*\{[^}]*animation: none/);
     // Only transform and opacity are animated.
     const frames = [...block.matchAll(/@keyframes [a-z-]+ \{([\s\S]*?)\n\}/g)].map((m) => m[1]);
+    expect(frames.length).toBeGreaterThan(0);
     for (const f of frames) for (const prop of f.matchAll(/([a-z-]+):/g)) expect(["transform", "opacity"]).toContain(prop[1]);
   });
 });

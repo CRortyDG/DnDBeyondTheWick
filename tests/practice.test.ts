@@ -77,6 +77,13 @@ describe("starting practice", () => {
     expect((await lState()).practice).toBeUndefined();
   });
 
+  it("an unknown practice route is a 404 and doesn't end practice", async () => {
+    expect((await admin("/api/practice/start", {})).status).toBe(200);
+    expect((await admin("/api/practice/nope", {})).status).toBe(404);
+    expect((await pState()).practice).toBeTruthy();
+    expect(await (await admin("/api/practice")).json()).toMatchObject({ active: true });
+  });
+
   it("Practice this episode puts its run sheet up", async () => {
     const ep = (await lState()).episodes![0];
     await admin("/api/practice/start", { episodeId: ep.id });

@@ -9,3 +9,4 @@ dist/
 claude_desktop_config.json
 *.local.json
 *.local.mjs
+coverage/
