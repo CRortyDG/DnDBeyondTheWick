@@ -45,6 +45,8 @@ export interface Scene {
   knownBy?: string[];
   /** Handouts: words on the paper (see handout.ts). Sent out only once the handout is live. */
   sheet?: HandoutSheet;
+  /** Maps a Worldbuilder draft made. DM-ONLY. */
+  madeBy?: MadeBy;
 }
 
 /** What a pin can open from the DM view: a shop on the TV, or another scene (a portrait or a map). DM-ONLY. */

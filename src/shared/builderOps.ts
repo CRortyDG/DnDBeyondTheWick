@@ -102,7 +102,9 @@ type OpBody =
   | { kind: "table"; table: TableDraftBody }
   | { kind: "suggestion"; target: SuggestTarget; field: string; before: unknown; value: unknown }
   /** A picture the builder uploaded, for an entry (one in the game or one approved alongside). */
-  | { kind: "picture"; entry: BuilderRef; url: string; alt?: string };
+  | { kind: "picture"; entry: BuilderRef; url: string; alt?: string }
+  /** A map image the builder uploaded: becomes a Map scene, gridded when cols/rows are given. */
+  | { kind: "map"; name: string; url: string; cols?: number; rows?: number; note?: string };
 
 export type BuilderOp = { draft: string; label: string } & OpBody;
 
@@ -124,6 +126,7 @@ export function madeIndex(g: GameState): Map<string, { type: string; id: string 
   for (const n of noticesOf(g)) add("notice", n.id, n.madeBy);
   for (const m of monstersOf(g)) add("monster", m.id, m.madeBy);
   for (const t of tablesOf(g)) add("table", t.id, t.madeBy);
+  for (const sc of g.scenes) add("map", sc.id, sc.madeBy);
   return out;
 }
 

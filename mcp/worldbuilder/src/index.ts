@@ -371,4 +371,44 @@ server.registerTool(
   },
 );
 
+server.registerTool(
+  "upload_map",
+  {
+    title: "Add a map",
+    description:
+      "Upload a map image (JPEG, PNG or WebP, up to 3 MB) as a new map in the campaign's Maps. It becomes a draft; approving adds it as a Map scene the DM can pin, put tokens on and show. Give grid as the squares across and down (\"38x13\") when the image is a battle map whose squares fill it edge to edge, and tokens will snap to them. Uploading again with the same name replaces your earlier pending map. Give either path or image_base64.",
+    inputSchema: {
+      name: s(80).describe('The map\'s name in Maps ("The Twin Towers: level 1").'),
+      path: s(1024).optional().describe("A JPEG, PNG or WebP file on this computer."),
+      image_base64: z.string().max(5_000_000).optional().describe("The image itself, base64, if there's no file."),
+      mime_type: z.enum(["image/jpeg", "image/png", "image/webp"]).optional().describe("Needed with image_base64."),
+      grid: z.string().regex(/^\d{1,3}x\d{1,3}$/i).optional().describe("Squares across x down, e.g. 38x13. Leave out for a map with no grid."),
+      note: s(1000).optional().describe("A note only the DM sees on the map."),
+    },
+    annotations: draft,
+  },
+  async (a) => {
+    let bytes: Uint8Array;
+    let type: string;
+    if (a.path) {
+      const file = resolve(a.path);
+      type = PICTURE_TYPES[extname(file).toLowerCase()] ?? "";
+      if (!type) return err("Use a .jpg, .png or .webp file.");
+      const st = await stat(file).catch(() => null);
+      if (!st?.isFile()) return err("That file wasn't found.");
+      if (st.size > PICTURE_MAX) return err("That map is over 3 MB. Make it smaller first.");
+      bytes = new Uint8Array(await readFile(file));
+    } else if (a.image_base64) {
+      if (!a.mime_type) return err("Say the mime_type of image_base64.");
+      type = a.mime_type;
+      bytes = new Uint8Array(Buffer.from(a.image_base64, "base64"));
+      if (bytes.length > PICTURE_MAX) return err("That map is over 3 MB. Make it smaller first.");
+    } else return err("Give a path or image_base64.");
+    const headers: Record<string, string> = { "x-builder-name": encodeURIComponent(a.name) };
+    if (a.grid) headers["x-builder-grid"] = a.grid;
+    if (a.note) headers["x-builder-note"] = encodeURIComponent(a.note);
+    return call("upload_map", {}, { bytes, type, headers });
+  },
+);
+
 await server.connect(new StdioServerTransport());

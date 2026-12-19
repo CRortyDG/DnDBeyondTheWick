@@ -40,6 +40,10 @@ import {
   type Draft,
   type DraftKind,
   type PictureBody,
+  type MapBody,
+  MAP_GRID_MAX,
+  MAP_NAME_MAX,
+  MAP_NOTE_MAX,
   PICTURE_ALT_MAX,
   type SuggestionBody,
 } from "@/shared/builderInput";
@@ -57,10 +61,10 @@ import type { GameState } from "@/shared/types";
 export const BUILDER_LIMITS = {
   perMinute: 20,
   readsPerHour: 600,
-  writesPerHour: 60,
-  writesPerDay: 300,
+  writesPerHour: 200,
+  writesPerDay: 1000,
   /** Pending drafts and suggestions in one campaign, from every key. */
-  pending: 200,
+  pending: 300,
   /** One draft's stored size. */
   draftBytes: 16 * 1024,
   /** One request's body. */
@@ -72,6 +76,10 @@ export const COUNTRY_HEADER = "x-builder-country";
 /** upload_picture: the entry (an id or a pending entry draft) the picture is for, and its alt text (URI-encoded). */
 export const PICTURE_ENTRY_HEADER = "x-builder-entry";
 export const PICTURE_ALT_HEADER = "x-builder-alt";
+/** upload_map: the map's name (URI-encoded), its grid in squares ("38x13"), and a DM note (URI-encoded). */
+export const MAP_NAME_HEADER = "x-builder-name";
+export const MAP_GRID_HEADER = "x-builder-grid";
+export const MAP_NOTE_HEADER = "x-builder-note";
 /** One uploaded picture. Portraits are a few hundred KB; this leaves room for a big PNG. */
 export const PICTURE_MAX_BYTES = 3 * 1024 * 1024;
 const PICTURE_TYPES: Record<string, "jpg" | "png" | "webp"> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
@@ -93,6 +101,7 @@ const WRITE_OPS = [
   "update_my_draft",
   "withdraw_my_draft",
   "upload_picture",
+  "upload_map",
 ] as const;
 export const BUILDER_OPS: readonly string[] = [...READ_OPS, ...WRITE_OPS];
 const isWrite = (op: string) => (WRITE_OPS as readonly string[]).includes(op);
@@ -236,11 +245,12 @@ export async function handleBuilder(req: Request, store: Store, now = Date.now()
     const { key, game, op } = who;
     const b = store.builder!;
     const usage = await spend(store, key.id, isWrite(op), now);
-    if (op === "upload_picture") {
+    if (op === "upload_picture" || op === "upload_map") {
       const { state } = await store.read(game);
       if (!state) throw new Refuse(404, "No game here.", "no-game");
       const batch = /^[a-z0-9]{8,32}$/.test(req.headers.get(BATCH_HEADER) ?? "") ? req.headers.get(BATCH_HEADER)! : "unbatched";
-      const out = await uploadPicture(req, { store, state, key, batch, now, usage }, game);
+      const ctx = { store, state, key, batch, now, usage };
+      const out = op === "upload_map" ? await uploadMap(req, ctx, game) : await uploadPicture(req, ctx, game);
       if (!key.lastUsedAt || now - key.lastUsedAt > 60_000) await saveKey(b, { ...key, lastUsedAt: now });
       await audit(b, { at: now, keyId: key.id, label: key.label, op, ok: true, ...(out.entity ? { entityType: out.entity.type, entityId: out.entity.id } : {}), ...(country ? { country } : {}) });
       return out.res;
@@ -437,6 +447,7 @@ async function updateMine(o: Record<string, unknown>, c: Ctx): Promise<Out> {
   const changes = o.changes;
   if (!changes || typeof changes !== "object" || Array.isArray(changes)) throw new Refuse(400, "Send the fields to change as changes: { ... }.", "invalid");
   if (d.kind === "picture") throw new Refuse(400, "A picture can't be edited. Upload a new one for the same entry to replace it.", "invalid");
+  if (d.kind === "map") throw new Refuse(400, "A map can't be edited. Withdraw it and upload it again.", "invalid");
   if (d.kind === "suggestion") {
     const s = d.body as unknown as SuggestionBody;
     const ch = changes as Record<string, unknown>;
@@ -515,6 +526,63 @@ async function uploadPicture(req: Request, c: Ctx, game: string): Promise<Out> {
   const body: PictureBody = { entry, url: put.url, bytes: bytes.length, ...(alt ? { alt } : {}) };
   const d = await addDraft("picture", body as unknown as Record<string, unknown>, c);
   return { res: savedReply(d, c), entity: { type: "picture", id: entry } };
+}
+
+/**
+ * A map: the raw image is the body like a picture, its name and grid are in
+ * headers. It becomes a "map" draft; Approve adds it to Maps as a Map scene,
+ * with a snapping grid when the grid header says how many squares it has.
+ */
+async function uploadMap(req: Request, c: Ctx, game: string): Promise<Out> {
+  const b = c.store.builder!;
+  if (!c.store.putBuilderPicture) throw new Refuse(503, "Maps can't be uploaded here.", "unavailable");
+  const ext = PICTURE_TYPES[(req.headers.get("Content-Type") ?? "").split(";")[0].trim().toLowerCase()];
+  if (!ext) throw new Refuse(415, "Send the map image itself as the body, with Content-Type image/jpeg, image/png or image/webp.", "invalid");
+  const mb = PICTURE_MAX_BYTES / 1024 / 1024;
+  if (Number(req.headers.get("Content-Length") ?? 0) > PICTURE_MAX_BYTES) throw new Refuse(413, `That map is over ${mb} MB. Make it smaller.`, "too-big");
+  const decoded = (h: string, max: number): string | undefined => {
+    const raw = req.headers.get(h);
+    if (!raw) return undefined;
+    try {
+      return cleanDeep(decodeURIComponent(raw)).trim().slice(0, max) || undefined;
+    } catch {
+      throw new Refuse(400, `The ${h} header isn't URI-encoded.`, "invalid");
+    }
+  };
+  const name = decoded(MAP_NAME_HEADER, MAP_NAME_MAX);
+  if (!name) throw new Refuse(400, `Name the map in the ${MAP_NAME_HEADER} header (URI-encoded).`, "invalid");
+  const note = decoded(MAP_NOTE_HEADER, MAP_NOTE_MAX);
+  let cols: number | undefined;
+  let rows: number | undefined;
+  const grid = (req.headers.get(MAP_GRID_HEADER) ?? "").trim();
+  if (grid) {
+    const m = /^(\d{1,3})x(\d{1,3})$/i.exec(grid);
+    if (!m || +m[1] < 2 || +m[2] < 2 || +m[1] > MAP_GRID_MAX || +m[2] > MAP_GRID_MAX) {
+      throw new Refuse(400, `${MAP_GRID_HEADER} is the squares across and down, like 38x13 (2 to ${MAP_GRID_MAX} each).`, "invalid");
+    }
+    cols = +m[1];
+    rows = +m[2];
+  }
+  if ((await b.count(DRAFT_TBL, "pending")) >= BUILDER_LIMITS.pending) {
+    throw new Refuse(429, `There are ${BUILDER_LIMITS.pending} drafts waiting for review, the most allowed. Stop and ask the DM to review them.`, "pending-cap");
+  }
+  const bytes = new Uint8Array(await req.arrayBuffer().catch(() => new ArrayBuffer(0)));
+  if (!bytes.length) throw new Refuse(400, "The map was empty.", "invalid");
+  if (bytes.length > PICTURE_MAX_BYTES) throw new Refuse(413, `That map is over ${mb} MB. Make it smaller.`, "too-big");
+  if (!looksLike(ext, bytes)) throw new Refuse(415, "That file isn't the kind of image its Content-Type says.", "invalid");
+  const put = await c.store.putBuilderPicture(game, bytes, ext);
+  if ("error" in put) throw new Refuse(put.status, put.error, put.code);
+  // One map per name per key: a new upload replaces the old pending one.
+  for (const old of (await b.list(DRAFT_TBL, { tag: "pending" })).map(rowToDraft)) {
+    if (old.kind === "map" && old.keyId === c.key.id && (old.body as unknown as MapBody).name.toLowerCase() === name.toLowerCase()) {
+      old.status = "withdrawn";
+      old.reviewedAt = c.now;
+      await saveDraft(b, old);
+    }
+  }
+  const body: MapBody = { name, url: put.url, bytes: bytes.length, ...(cols && rows ? { cols, rows } : {}), ...(note ? { note } : {}) };
+  const d = await addDraft("map", body as unknown as Record<string, unknown>, c);
+  return { res: savedReply(d, c), entity: { type: "map", id: d.id } };
 }
 
 async function withdrawMine(o: Record<string, unknown>, c: Ctx): Promise<Out> {
