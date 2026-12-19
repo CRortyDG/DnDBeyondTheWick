@@ -26,6 +26,20 @@ export interface CallResult {
   info?: string;
 }
 
+/** The live connection asks for a fresh hello at most this often. */
+export const HELLO_GAP_MS = 3000;
+
+/**
+ * Should an error pushed over the live connection send this screen back
+ * through hello? Yes while playing (removed, renamed, lock reset) or waiting at
+ * the door; no once it already shows an answer that only the person can change
+ * (a taken name, a bad key, no game). Those screens move on when a view arrives
+ * instead, e.g. after the DM resets the name lock.
+ */
+export function rehelloOnError(phase: Phase): boolean {
+  return phase === "ok" || phase === "knocking" || phase === "full";
+}
+
 type HelloResult = { status: "ok"; view: View } | { status: "moved"; game: string } | { status: Exclude<Phase, "ok" | "loading" | "error"> };
 
 /**
@@ -132,6 +146,19 @@ export function useGame<V extends View = View>(ident: Ident | null): GameHook<V>
     let lastHeard = Date.now();
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let downTimer: ReturnType<typeof setTimeout> | null = null;
+    // Hellos asked for by the live connection, at most one per HELLO_GAP_MS.
+    let lastRehello = 0;
+    let rehelloTimer: ReturnType<typeof setTimeout> | null = null;
+    const rehello = () => {
+      if (rehelloTimer) return;
+      const wait = Math.max(0, lastRehello + HELLO_GAP_MS - Date.now());
+      rehelloTimer = setTimeout(() => {
+        rehelloTimer = null;
+        if (closed) return;
+        lastRehello = Date.now();
+        setHelloTick((t) => t + 1);
+      }, wait);
+    };
 
     // One WebSocket to the campaign's room. The room pushes this screen its own
     // filtered view whenever the game changes, so there is nothing to refetch.
@@ -159,11 +186,14 @@ export function useGame<V extends View = View>(ident: Ident | null): GameHook<V>
         }
         if (msg.t === "view" && msg.view) {
           if (phaseRef.current === "ok") accept(msg.view);
-          else if (phaseRef.current !== "loading") setHelloTick((t) => t + 1);
+          else if (phaseRef.current !== "loading") rehello();
         } else if (msg.t === "error" && (msg.status ?? 500) < 500) {
           // We were removed, renamed or locked out, or we're knocking and the
-          // table changed: go back through hello.
-          if (phaseRef.current !== "loading") setHelloTick((t) => t + 1);
+          // table changed: go back through hello. A screen already showing
+          // "taken", "invalid" or "no game" hears this error on every change at
+          // the table; asking again would only repeat the answer, and each one
+          // counts as a wrong guess, so a busy table locked that address out.
+          if (rehelloOnError(phaseRef.current)) rehello();
         }
       };
       sock.onclose = () => {
@@ -212,6 +242,7 @@ export function useGame<V extends View = View>(ident: Ident | null): GameHook<V>
       clearInterval(tick);
       if (retryTimer) clearTimeout(retryTimer);
       if (downTimer) clearTimeout(downTimer);
+      if (rehelloTimer) clearTimeout(rehelloTimer);
       window.removeEventListener("online", wake);
       document.removeEventListener("visibilitychange", wake);
     };
