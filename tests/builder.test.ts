@@ -612,6 +612,70 @@ describe("shop items for the builder", () => {
   });
 });
 
+describe("maps", () => {
+  const JPG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 1, 0, 72]);
+  async function uploadMap(key: string, headers: Record<string, string>, bytes: Uint8Array = JPG, type = "image/jpeg") {
+    const res = await handleApi(
+      new Request(`${base}/api/builder/upload_map?game=${GAME}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": type, ...headers },
+        body: new Blob([bytes as Uint8Array<ArrayBuffer>]),
+      }),
+      store,
+    );
+    return { status: res.status, data: (await res.json()) as Record<string, any> };
+  }
+
+  it("upload a map with a grid and approve it into Maps, unshown and gridded", async () => {
+    const r = await uploadMap(KEY, { "x-builder-name": encodeURIComponent("The Twin Towers: level 1"), "x-builder-grid": "36x14", "x-builder-note": encodeURIComponent("Bandits in 3 and 4") });
+    expect(r.status).toBe(200);
+    const before = (await state()).scenes.length;
+    const q = await dm("/api/builder-admin/review");
+    const row = q.data.pending.find((d: ReviewDraft) => d.kind === "map");
+    expect(row.title).toBe("Map: The Twin Towers: level 1");
+    expect(row.body).toMatchObject({ cols: 36, rows: 14, note: "Bandits in 3 and 4" });
+    expect((await dm("/api/builder-admin/approve", { ids: [row.id] })).status).toBe(200);
+    const g = await state();
+    expect(g.scenes.length).toBe(before + 1);
+    const sc = g.scenes.find((x) => x.label === "The Twin Towers: level 1")!;
+    expect(sc.kind).toBe("map");
+    expect(sc.art?.url).toBe(row.body.url);
+    expect(sc.dmNote).toBe("Bandits in 3 and 4");
+    expect(sc.shownAt).toBeUndefined();
+    expect(sc.map?.grid).toMatchObject({ snap: true, lines: false, aspect: 14 / 36 });
+    expect(sc.map!.grid!.cell).toBeCloseTo(1 / 36, 4);
+    expect(sc.madeBy?.draft).toBe(row.id);
+    expect(await allViews()).not.toContain(row.body.url);
+    // Approving again doesn't add a second map.
+    await dm("/api/builder-admin/approve", { ids: [row.id] });
+    expect((await state()).scenes.filter((x) => x.label === "The Twin Towers: level 1")).toHaveLength(1);
+  });
+
+  it("no grid is fine; a bad grid, no name, or a non-image is refused; same name replaces", async () => {
+    expect((await uploadMap(KEY, {})).status).toBe(400);
+    expect((await uploadMap(KEY, { "x-builder-name": "Woods", "x-builder-grid": "1x500" })).status).toBe(400);
+    expect((await uploadMap(KEY, { "x-builder-name": "Woods" }, new TextEncoder().encode("<svg>"))).status).toBe(415);
+    const a = await uploadMap(KEY, { "x-builder-name": "Woods" });
+    const b = await uploadMap(KEY, { "x-builder-name": "woods" });
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    const q = await dm("/api/builder-admin/review");
+    const maps = q.data.pending.filter((d: ReviewDraft) => d.kind === "map");
+    expect(maps.map((d: ReviewDraft) => d.id)).toEqual([b.data.draft_id]);
+    expect((await call(KEY, "update_my_draft", { draft_id: b.data.draft_id, changes: { url: "https://evil.example/x.jpg" } })).status).toBe(400);
+    await dm("/api/builder-admin/approve", { ids: [b.data.draft_id] });
+    expect((await state()).scenes.find((x) => x.label === "woods")?.map?.grid).toBeUndefined();
+  });
+
+  it("show in the review row with its size", () => {
+    const d: ReviewDraft = { id: "bd_bbbbbbbbbbbb", kind: "map", label: "k", batch: "b", status: "pending", createdAt: 0, updatedAt: 0, keyId: "x", title: "Map: Towers", refs: [], body: { name: "Towers", url: "/api/files/testcampaign/0123456789abcdef01234567.jpg", cols: 38, rows: 13, bytes: 10 } } as unknown as ReviewDraft;
+    const row = renderToStaticMarkup(createElement(DraftRow, { draft: d, busy: false, onOpen() {}, onApprove() {}, onReject() {} }));
+    expect(row).toContain("Map: Towers");
+    expect(row).toContain("38 × 13 squares");
+    expect(row).toContain('src="/api/files/testcampaign/0123456789abcdef01234567.jpg"');
+  });
+});
+
 describe("pictures", () => {
   const JPG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 1, 0, 72]);
   const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);

@@ -15,7 +15,7 @@ import type { BuilderOp, BuilderRef, SuggestTarget } from "./builderOps";
 import type { Stage } from "./types";
 
 /** Everything a builder key can create. */
-export const DRAFT_KINDS = ["entry", "fact", "link", "thread", "beat", "flyer", "monster", "table", "suggestion", "picture"] as const;
+export const DRAFT_KINDS = ["entry", "fact", "link", "thread", "beat", "flyer", "monster", "table", "suggestion", "picture", "map"] as const;
 export type DraftKind = (typeof DRAFT_KINDS)[number];
 export type DraftStatus = "pending" | "approved" | "rejected" | "withdrawn";
 
@@ -178,6 +178,26 @@ export interface PictureBody {
 }
 export const PICTURE_ALT_MAX = 300;
 
+/**
+ * A map draft's stored body, built by the server from an upload like a picture.
+ * Approving it adds a Map scene with the image and, when cols/rows are given, a
+ * snapping grid of that many squares.
+ */
+export interface MapBody {
+  name: string;
+  /** /api/files/<campaign>/<random>.<ext> */
+  url: string;
+  /** Squares across and down. */
+  cols?: number;
+  rows?: number;
+  /** DM-only note on the map. */
+  note?: string;
+  bytes: number;
+}
+export const MAP_NAME_MAX = 80;
+export const MAP_NOTE_MAX = 1000;
+export const MAP_GRID_MAX = 200;
+
 /** The schema for each kind's stored body (suggestions and pictures are built by the server). */
 export const DRAFT_SCHEMAS = {
   entry: entryInput,
@@ -272,6 +292,8 @@ export function draftTitle(d: Pick<Draft, "kind" | "body">): string {
       return "Link";
     case "picture":
       return "Picture";
+    case "map":
+      return `Map: ${s(b.name)}`;
     case "suggestion":
       return `${s(b.target_name)}: ${s(b.field)}`;
     default:
@@ -395,6 +417,10 @@ export function draftToOp(d: Draft, stage: Stage): BuilderOp {
     case "picture": {
       const b = d.body as unknown as PictureBody;
       return { ...head, kind: "picture", entry: ref(b.entry), url: b.url, ...(b.alt ? { alt: b.alt } : {}) };
+    }
+    case "map": {
+      const b = d.body as unknown as MapBody;
+      return { ...head, kind: "map", name: b.name, url: b.url, ...(b.cols && b.rows ? { cols: b.cols, rows: b.rows } : {}), ...(b.note ? { note: b.note } : {}) };
     }
   }
 }

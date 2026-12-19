@@ -125,6 +125,7 @@ const SECTIONS: { key: string; label: string; one: string; test: (d: ReviewDraft
   { key: "fact", label: "Facts", one: "Fact", test: (d) => d.kind === "fact" },
   { key: "link", label: "Links", one: "Link", test: (d) => d.kind === "link" },
   { key: "picture", label: "Pictures", one: "Picture", test: (d) => d.kind === "picture" },
+  { key: "map", label: "Maps", one: "Map", test: (d) => d.kind === "map" },
   { key: "suggestion", label: "Suggested changes", one: "Suggested change", test: (d) => d.kind === "suggestion" },
 ];
 const sectionOf = (d: ReviewDraft) => SECTIONS.find((s) => s.test(d)) ?? SECTIONS[3];
@@ -212,6 +213,8 @@ export function rowText(d: ReviewDraft): { title: string; aside: string; sub: st
       return { title: str(b.target_name) || d.title, aside: `change ${label(str(b.field)).toLowerCase()}`, sub: str(b.reason) };
     case "picture":
       return { title: d.refs[0] ? `Picture of ${refName(d.refs[0])}` : "Picture", aside: "", sub: str(b.alt) };
+    case "map":
+      return { title: `Map: ${str(b.name)}`, aside: typeof b.cols === "number" && typeof b.rows === "number" ? `${b.cols} × ${b.rows} squares` : "no grid", sub: str(b.note) };
     default:
       return { title: d.title, aside: "", sub: "" };
   }
@@ -259,7 +262,7 @@ export function DraftRow({
   const links = hangers.filter((h) => h.kind === "link").length;
   const facts = hangers.filter((h) => h.kind === "fact").length + (Array.isArray(b.facts) ? b.facts.length : 0);
   const bad = draft.diff?.stale || draft.diff?.gone;
-  const pic = draft.kind === "picture" ? pictureUrl(draft) : [...hangers].reverse().map(pictureUrl).find(Boolean) ?? "";
+  const pic = draft.kind === "picture" || draft.kind === "map" ? pictureUrl(draft) : [...hangers].reverse().map(pictureUrl).find(Boolean) ?? "";
   return (
     <li className={`list-row draft-row${selected ? " selected" : ""}${bad ? " draft-stale" : ""}`}>
       <div className="scene-row">
@@ -291,7 +294,7 @@ export function DraftRow({
         </button>
         <RowMenu label={t.title}>
           <MenuItem onClick={onOpen}>Read it all</MenuItem>
-          {onEdit && !draft.diff && draft.kind !== "picture" ? <MenuItem onClick={onEdit}>Edit then approve</MenuItem> : null}
+          {onEdit && !draft.diff && draft.kind !== "picture" && draft.kind !== "map" ? <MenuItem onClick={onEdit}>Edit then approve</MenuItem> : null}
           <MenuItem danger onClick={onReject}>
             Reject
           </MenuItem>
@@ -349,7 +352,7 @@ export function DraftDetail({
   const [editing, setEditing] = useState(startEditing);
   const b = draft.body;
   const d = draft.diff;
-  const rest = Object.keys(b).filter((k) => !SHOWN_ELSEWHERE.has(k) && !PLAYER_FIELDS.includes(k) && !DM_FIELDS.includes(k));
+  const rest = draft.kind === "map" ? [] : Object.keys(b).filter((k) => !SHOWN_ELSEWHERE.has(k) && !PLAYER_FIELDS.includes(k) && !DM_FIELDS.includes(k));
   const facts = [...(Array.isArray(b.facts) ? (b.facts as unknown[]).map((f) => ({ id: "", text: asText(f) })) : []), ...hangers.filter((h) => h.kind === "fact").map((h) => ({ id: h.id, text: str(h.body.text) }))];
   const links = hangers.filter((h) => h.kind === "link");
   const pictures = draft.kind === "picture" ? [draft] : hangers.filter((h) => h.kind === "picture");
@@ -385,6 +388,16 @@ export function DraftDetail({
           ))}
           {draft.refs.some((r) => r.draft) ? ". Approving this approves that draft too." : ""}
         </p>
+      ) : null}
+      {draft.kind === "map" && pictureUrl(draft) ? (
+        <figure className="draft-picture">
+          <img src={pictureUrl(draft)} alt={`Map of ${str(b.name)}`} />
+          <figcaption>
+            {typeof b.cols === "number" && typeof b.rows === "number" ? `${b.cols} × ${b.rows} squares, tokens snap to them.` : "No grid."}
+            {str(b.note) ? <span className="note"> · {str(b.note)}</span> : null}
+            <span className="note"> · Approving adds it to Maps. Players only see it once you show it.</span>
+          </figcaption>
+        </figure>
       ) : null}
       {pictures.map((p) =>
         pictureUrl(p) ? (
@@ -502,7 +515,7 @@ export function DraftDetail({
         <button className="btn primary" type="button" disabled={busy || d?.stale || d?.gone} onClick={onApprove}>
           <IconCheck /> Approve
         </button>
-        {!d && draft.kind !== "picture" ? (
+        {!d && draft.kind !== "picture" && draft.kind !== "map" ? (
           <button className="btn" type="button" disabled={busy} onClick={() => setEditing(true)}>
             Edit then approve
           </button>

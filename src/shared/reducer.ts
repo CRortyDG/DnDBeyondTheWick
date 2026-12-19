@@ -343,6 +343,19 @@ function builderApply(input: GameState, ops: BuilderOp[], ctx: Ctx): Result {
         step({ type: "entry.picture", entryId, art: { url: op.url }, ...(op.alt !== undefined ? { alt: op.alt } : { alt: e.name }) }, "A picture");
         break;
       }
+      case "map": {
+        const what = `The map ${op.name}`;
+        // Only the campaign's own uploaded files (the server built this op from an upload).
+        if (!/^\/api\/files\/[a-z0-9-]{1,40}\/[0-9a-f]{24}\.(png|jpg|webp)$/.test(op.url)) fail(`${what}: that isn't an uploaded image.`);
+        const r = step({ type: "scene.add", kind: "map", label: op.name }, what);
+        const sceneId = r.sceneId!;
+        step({ type: "scene.update", sceneId, patch: { art: { url: op.url }, alt: `Map of ${op.name}`, ...(op.note ? { dmNote: op.note } : {}) } }, what);
+        if (op.cols && op.rows) step({ type: "map.grid", sceneId, grid: { snap: true, lines: false, cell: 1 / op.cols, ox: 0, oy: 0, aspect: op.rows / op.cols } }, what);
+        const sc = state.scenes.find((x) => x.id === sceneId)!;
+        sc.madeBy = tag(op);
+        ids.set(op.draft, sceneId);
+        break;
+      }
     }
   }
   return { state, ledger };

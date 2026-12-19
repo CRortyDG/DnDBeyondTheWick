@@ -118,6 +118,7 @@ approving fails and asks you to look again.
 | `create_random_table` | d4–d100 table |
 | `suggest_change` | Edit one text field of existing content, as a diff |
 | `upload_picture` | A portrait or picture (JPEG, PNG or WebP, up to 3 MB) for an entry or an entry draft; approving puts it on the entry |
+| `upload_map` | A map image (up to 3 MB) with a name and optional grid ("38x13"); approving adds it to Maps as a Map scene |
 | `list_my_drafts`, `update_my_draft`, `withdraw_my_draft` | Manage your own pending drafts |
 
 Everything read back from the campaign is wrapped as `campaign_text` and marked
@@ -126,8 +127,8 @@ or other tools that could carry outside text into your campaign.
 
 ## 8. Limits
 
-Per key: 20 calls a minute, 600 reads an hour, 60 writes an hour, 300 writes a
-day, and at most 200 drafts waiting for review per campaign. A draft is at most
+Per key: 20 calls a minute, 600 reads an hour, 200 writes an hour, 1,000 writes
+a day, and at most 300 drafts waiting for review per campaign. A draft is at most
 16 KB and a request at most 64 KB. All text is cleaned of control characters and
 shown as plain text.
 
@@ -152,3 +153,17 @@ Approving puts it on the entry as its portrait, unshown: players don't see it
 until the DM shows it on the TV. A new upload for the same entry replaces the
 key's earlier pending picture. Pictures can't be edited, only approved or
 rejected.
+
+## Maps
+
+`upload_map` takes a file path (or base64), the map's name, and optionally its
+grid as squares across and down (`38x13`) and a DM-only note. Without the MCP
+server, send the raw image as the body of `POST /api/builder/upload_map` with
+the name URI-encoded in `x-builder-name`, the grid in `x-builder-grid` and the
+note URI-encoded in `x-builder-note`.
+
+It becomes a Map draft. Approving adds a new Map scene with that image, unshown,
+and when a grid was given, a snapping grid (lines off) whose squares fill the
+image edge to edge. Pins, fog and links to Discover places are added in Maps as
+usual. A new upload with the same name replaces the key's earlier pending map.
+Maps can't be edited on the review page, only approved or rejected.
