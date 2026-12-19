@@ -81,7 +81,9 @@ function asStore(stub: DurableObjectStub<GameRoom>): Store {
 // LOCKOUT_SECONDS. The shut-out flag lives in this data centre's cache, which is
 // free and needs no storage; the rate limits themselves are Cloudflare's.
 
-const LOCKOUT_SECONDS = 15 * 60;
+const LOCKOUT_SECONDS = 5 * 60;
+/** The same screen missing again within this long counts once (see noteMiss). */
+const REPEAT_MISS_SECONDS = 60;
 
 function ipOf(req: Request): string {
   return req.headers.get("CF-Connecting-IP") ?? "local";
@@ -103,17 +105,32 @@ async function over(limit: RateLimit | undefined, ip: string): Promise<boolean> 
   return !!limit && !(await limit.limit({ key: ip })).success;
 }
 
-/** One more miss from this address. Too many and it is shut out for a while. */
-async function noteMiss(env: Env, ctx: ExecutionContext, ip: string) {
+function repeatKey(screen: string): Request {
+  return new Request(`https://repeat-miss.candlefair.invalid/${encodeURIComponent(screen)}`);
+}
+
+/**
+ * One more miss from this address. Too many and it is shut out for a while.
+ * With `screen` (address + campaign + name, see screenKey), the same screen
+ * missing again within REPEAT_MISS_SECONDS isn't counted again: that is one
+ * stuck tab asking the same question, not someone trying code after code, and
+ * on shared table Wi-Fi it used to lock every screen on the address out.
+ */
+async function noteMiss(env: Env, ctx: ExecutionContext, ip: string, screen?: string) {
+  const cache = screen ? edgeCache() : null;
+  if (cache && screen) {
+    if (await cache.match(repeatKey(screen))) return;
+    ctx.waitUntil(cache.put(repeatKey(screen), new Response("1", { headers: { "Cache-Control": `max-age=${REPEAT_MISS_SECONDS}` } })));
+  }
   if (!(await over(env.GUESS_LIMIT, ip))) return;
-  const cache = edgeCache();
-  if (cache) ctx.waitUntil(cache.put(lockoutKey(ip), new Response("1", { headers: { "Cache-Control": `max-age=${LOCKOUT_SECONDS}` } })));
+  const shut = edgeCache();
+  if (shut) ctx.waitUntil(shut.put(lockoutKey(ip), new Response("1", { headers: { "Cache-Control": `max-age=${LOCKOUT_SECONDS}` } })));
 }
 
 /** Count a room's miss, if it reported one, and take the marker off before the browser sees it. */
-async function settle(res: Response, env: Env, ctx: ExecutionContext, ip: string): Promise<Response> {
+async function settle(res: Response, env: Env, ctx: ExecutionContext, ip: string, screen?: string): Promise<Response> {
   if (!res.headers.has(MISS_HEADER)) return res;
-  await noteMiss(env, ctx, ip);
+  await noteMiss(env, ctx, ip, screen);
   if (res.status === 101) return new Response(null, { status: 101, webSocket: res.webSocket });
   const out = new Response(res.body, res);
   out.headers.delete(MISS_HEADER);
@@ -131,7 +148,11 @@ async function overApi(env: Env, ip: string, url: URL): Promise<boolean> {
   return !!env.API_LIMIT && !(await env.API_LIMIT.limit({ key: screenKey(ip, url) })).success;
 }
 
-const slowDown = (msg: string) => json({ error: msg, code: "rate-limited" }, 429);
+const slowDown = (msg: string, retryAfter?: number) => {
+  const res = json({ error: msg, code: "rate-limited" }, 429);
+  if (retryAfter) res.headers.set("Retry-After", String(retryAfter));
+  return res;
+};
 
 /** Calls to rooms per address today, in this instance (see DailyCounter). Made on first use, when the vars are known. */
 let roomCalls: DailyCounter | null = null;
@@ -608,8 +629,8 @@ export default {
       if (path.startsWith("/api/files/") && (req.method === "GET" || req.method === "HEAD")) return withHeaders(await serveFile(req, env, ctx, path));
       if (path.startsWith("/api/")) {
         const ip = ipOf(req);
-        if (await lockedOut(ip)) return withHeaders(slowDown("Too many wrong codes or links from here. Try again in 15 minutes."));
-        if (await overApi(env, ip, url)) return withHeaders(slowDown("Too many requests from here. Slow down a little."));
+        if (await lockedOut(ip)) return withHeaders(slowDown("Too many wrong codes or links from here. Try again in 5 minutes.", LOCKOUT_SECONDS));
+        if (await overApi(env, ip, url)) return withHeaders(slowDown("Too many requests from here. Slow down a little.", 60));
         if (await overDaily(env, ctx, ip)) return withHeaders(slowDown("This address has made a very large number of requests today. Try again after midnight UTC."));
         if (path.startsWith("/api/builder/")) return withHeaders(await builderDoor(req, env, ctx, ip));
         // A Worldbuilder key opens nothing else (the room says the same for its own routes).
@@ -629,7 +650,7 @@ export default {
         if (isPracticeAdminPath(path)) return withHeaders(await settle(await handlePracticeAdmin(req, asStore(room(env, game)), asStore(practiceRoom(env, game))), env, ctx, ip));
         // A practice screen talks to the practice copy, never the live room. Its name can't be typed as a code.
         const res = await (url.searchParams.get("practice") === "1" ? practiceRoom(env, game) : room(env, game)).fetch(req);
-        return withHeaders(await settle(res, env, ctx, ip));
+        return withHeaders(await settle(res, env, ctx, ip, screenKey(ip, url)));
       }
       if (path === "/arrive" || path.startsWith("/arrive/")) return withHeaders(await arrivalPage(req, env, ctx));
       if (path.startsWith("/i/")) return withHeaders(await invitePage(req, env, ctx));
