@@ -18,7 +18,7 @@ campaign list, never in the game.
 
 Without `ADMIN_KEY` (or with one under 32 characters) the console is off and
 `/api/admin/*` answers "Not found". A wrong key counts as a miss, like a wrong
-campaign code, so guessing gets the address shut out for 15 minutes.
+campaign code, so guessing gets the address shut out for 5 minutes.
 
 ## Where the list comes from
 
