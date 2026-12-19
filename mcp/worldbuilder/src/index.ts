@@ -301,6 +301,34 @@ server.registerTool(
 );
 
 server.registerTool(
+  "create_episode",
+  {
+    title: "Draft an episode (run sheet)",
+    description:
+      "A whole episode's run sheet, beats in play order. Each beat can have read-aloud boxes, DM notes, checks, branches (when/then), TV actions, and storyboard beats to place in it (ids from list_beats or your pending beat drafts). TV actions: {type:\"stinger\"} plays the episode title card, {type:\"show\", ref:\"map/<slug>\" or \"portrait/<slug>\"} shows a scene, {type:\"sound\", mix}, {type:\"fight\", monsters:[{name,count}]}, {type:\"black\"}. Use get_entry on an existing run sheet id to copy its shape. Draft it after the people, places and beats it points to.",
+    inputSchema: {
+      title: s(160).min(1),
+      beats: z
+        .array(
+          z.object({
+            title: s(160).min(1),
+            read_aloud: z.array(s(6000)).max(40).optional(),
+            notes: z.array(s(4000)).max(200).optional(),
+            checks: z.array(z.object({ skill: s(200).min(1), dc: z.number().int().min(0).max(99), what: s(400), fail: s(1000).optional(), success: s(1000).optional() })).max(40).optional(),
+            branches: z.array(z.object({ when: s(1000), then: s(2000) })).max(40).optional(),
+            actions: z.array(z.record(z.string(), z.unknown())).max(10).optional(),
+            story_beats: z.array(z.string().max(64)).max(20).optional(),
+          }),
+        )
+        .min(1)
+        .max(60),
+    },
+    annotations: draft,
+  },
+  (a) => call("create_episode", a),
+);
+
+server.registerTool(
   "suggest_change",
   {
     title: "Suggest a change",

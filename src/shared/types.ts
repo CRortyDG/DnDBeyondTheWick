@@ -1188,6 +1188,8 @@ export interface Episode {
   id: string;
   title: string;
   beats: Beat[];
+  /** Run sheets a Worldbuilder draft made. DM-ONLY. */
+  madeBy?: MadeBy;
   /** DM-ONLY: prep checklist items ticked off or dismissed, by item key. */
   prep?: Record<string, "done" | "dismissed">;
   /** DM-ONLY: the DM's own prep checklist items (practice notes land here), keyed "note:<id>" in prep. */

@@ -612,6 +612,47 @@ describe("shop items for the builder", () => {
   });
 });
 
+describe("episodes", () => {
+  it("draft a run sheet with a title card and a drafted story beat; approving builds it with the beat placed", async () => {
+    const t = await call(KEY, "create_thread", { name: "Robber Baron", goal: "Bring Adon home", kind: "side" });
+    const sb = await call(KEY, "create_beat", { thread: t.data.draft_id, title: "Mardon tells his story", type: "clue" });
+    const ep = await call(KEY, "create_episode", {
+      title: "Robber Baron",
+      beats: [
+        { title: "Title card", actions: [{ type: "stinger" }] },
+        { title: "The fallen archway", read_aloud: ["Smoke rises from the west tower."], notes: ["Caldwell wants 3 gp each."], checks: [{ skill: "Persuasion", dc: 12, what: "Talk the toll down" }], branches: [{ when: "They refuse to pay", then: "The robbers reluctantly fight" }] },
+        { title: "Mardon's office", story_beats: [sb.data.draft_id] },
+      ],
+    });
+    expect(ep.status).toBe(200);
+    expect(ep.data.title).toBe("Robber Baron");
+    // A story beat that isn't there is refused.
+    expect((await call(KEY, "create_episode", { title: "X", beats: [{ title: "A", story_beats: ["nope"] }] })).status).toBe(400);
+    expect((await call(KEY, "create_episode", { title: "X", beats: [{ title: "A", actions: [{ type: "teleport" }] }] })).status).toBe(400);
+    // Approving the episode takes the thread and beat it points at along.
+    const ok = await dm("/api/builder-admin/approve", { ids: [ep.data.draft_id] });
+    expect(ok.status, JSON.stringify(ok.data)).toBe(200);
+    const g = await state();
+    const made = g.episodes!.find((x) => x.title === "Robber Baron")!;
+    expect(made.beats.map((b) => b.title)).toEqual(["Title card", "The fallen archway", "Mardon's office"]);
+    expect(made.beats[0].actions).toEqual([{ type: "stinger" }]);
+    expect(made.beats[1].readAloud).toEqual(["Smoke rises from the west tower."]);
+    expect(made.beats[1].checks[0]).toMatchObject({ skill: "Persuasion", dc: 12 });
+    const story = g.story!.beats.find((b) => b.title === "Mardon tells his story")!;
+    expect(made.beats[2].stories?.map((x) => x.storyBeatId)).toEqual([story.id]);
+    expect(made.madeBy?.draft).toBe(ep.data.draft_id);
+  });
+
+  it("show in the review row with its beats", () => {
+    const d: ReviewDraft = { id: "bd_cccccccccccc", kind: "episode", label: "k", batch: "b", status: "pending", createdAt: 0, updatedAt: 0, keyId: "x", title: "Robber Baron", refs: [], body: { title: "Robber Baron", beats: [{ title: "Title card" }, { title: "The archway" }] } } as unknown as ReviewDraft;
+    const row = renderToStaticMarkup(createElement(DraftRow, { draft: d, busy: false, onOpen() {}, onApprove() {}, onReject() {} }));
+    expect(row).toContain("Robber Baron");
+    expect(row).toContain("2 beats");
+    const detail = renderToStaticMarkup(createElement(DraftDetail, { draft: d, hangers: [], busy: false, onApprove() {}, onReject() {}, onEdit: async () => true } as never));
+    expect(detail).toContain("The archway");
+  });
+});
+
 describe("maps", () => {
   const JPG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 1, 0, 72]);
   async function uploadMap(key: string, headers: Record<string, string>, bytes: Uint8Array = JPG, type = "image/jpeg") {

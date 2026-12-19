@@ -343,6 +343,18 @@ function builderApply(input: GameState, ops: BuilderOp[], ctx: Ctx): Result {
         step({ type: "entry.picture", entryId, art: { url: op.url }, ...(op.alt !== undefined ? { alt: op.alt } : { alt: e.name }) }, "A picture");
         break;
       }
+      case "episode": {
+        const what = `The episode ${op.title}`;
+        const r = step({ type: "episode.add", title: op.title, beats: op.beats.map((x) => x.beat) }, what);
+        const ep = (state.episodes ?? []).find((x) => x.id === r.episodeId)!;
+        op.beats.forEach((x, i) => {
+          for (const sref of x.stories) step({ type: "episode.placeStory", episodeId: ep.id, storyBeatId: resolve(sref, what), beatId: ep.beats[i].id }, what);
+        });
+        const ep2 = (state.episodes ?? []).find((x) => x.id === r.episodeId)!;
+        ep2.madeBy = tag(op);
+        ids.set(op.draft, ep2.id);
+        break;
+      }
       case "map": {
         const what = `The map ${op.name}`;
         // Only the campaign's own uploaded files (the server built this op from an upload).

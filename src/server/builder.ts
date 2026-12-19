@@ -67,6 +67,8 @@ export const BUILDER_LIMITS = {
   pending: 300,
   /** One draft's stored size. */
   draftBytes: 16 * 1024,
+  /** A whole run sheet is bigger than one entry. */
+  episodeBytes: 60 * 1024,
   /** One request's body. */
   bodyBytes: 64 * 1024,
 };
@@ -100,6 +102,7 @@ const WRITE_OPS = [
   "create_flyer",
   "create_monster_template",
   "create_random_table",
+  "create_episode",
   "suggest_change",
   "update_my_draft",
   "withdraw_my_draft",
@@ -118,6 +121,7 @@ const CREATE: Record<string, CreatableKind> = {
   create_flyer: "flyer",
   create_monster_template: "monster",
   create_random_table: "table",
+  create_episode: "episode",
 };
 
 class Refuse extends Error {
@@ -367,25 +371,27 @@ async function addDraft(kind: DraftKind, body: Record<string, unknown>, c: Ctx):
     throw new Refuse(429, `There are ${BUILDER_LIMITS.pending} drafts waiting for review, the most allowed. Stop and ask the DM to review them.`, "pending-cap");
   }
   const d: Draft = { id: newDraftId(), keyId: c.key.id, label: c.key.label, batch: c.batch, kind, status: "pending", body, createdAt: c.now, updatedAt: c.now };
-  if (JSON.stringify(d).length > BUILDER_LIMITS.draftBytes) throw new Refuse(413, `That draft is over ${BUILDER_LIMITS.draftBytes / 1024} KB. Split it up.`, "too-big");
+  const max = kind === "episode" ? BUILDER_LIMITS.episodeBytes : BUILDER_LIMITS.draftBytes;
+  if (JSON.stringify(d).length > max) throw new Refuse(413, `That draft is over ${max / 1024} KB. Split it up.`, "too-big");
   await saveDraft(b, d);
   return d;
 }
 
 /** Ids in a new draft must be real things of the right kind, or pending drafts of the right kind. */
 async function checkRefs(kind: DraftKind, body: Record<string, unknown>, c: Ctx) {
-  const want: { id: string; kind: "entry" | "thread" }[] = [];
+  const want: { id: string; kind: "entry" | "thread" | "beat" }[] = [];
   if (kind === "fact") want.push({ id: body.entry as string, kind: "entry" });
   if (kind === "link") want.push({ id: body.a as string, kind: "entry" }, { id: body.b as string, kind: "entry" });
   if (kind === "beat") want.push({ id: body.thread as string, kind: "thread" });
+  if (kind === "episode") for (const r of draftRefs({ kind, body })) want.push({ id: r, kind: "beat" });
   for (const w of want) {
     if (DRAFT_ID_RE.test(w.id)) {
       const d = await loadDraft(c.store.builder!, w.id);
       if (!d || d.status !== "pending" || d.kind !== w.kind) throw new Refuse(400, `${w.id} isn't a pending ${w.kind} draft.`, "bad-ref");
       continue;
     }
-    const ok = w.kind === "entry" ? entriesOf(c.state).some((e) => e.id === w.id) : storyOf(c.state).threads.some((t) => t.id === w.id);
-    if (!ok) throw new Refuse(400, `No ${w.kind === "entry" ? "entry" : "thread"} has the id ${w.id}. Use search or list_threads.`, "bad-ref");
+    const ok = w.kind === "entry" ? entriesOf(c.state).some((e) => e.id === w.id) : w.kind === "beat" ? storyOf(c.state).beats.some((x) => x.id === w.id) : storyOf(c.state).threads.some((t) => t.id === w.id);
+    if (!ok) throw new Refuse(400, `No ${w.kind === "entry" ? "entry" : w.kind === "beat" ? "story beat" : "thread"} has the id ${w.id}. Use search, list_threads or list_beats.`, "bad-ref");
   }
 }
 
@@ -469,7 +475,8 @@ async function updateMine(o: Record<string, unknown>, c: Ctx): Promise<Out> {
     await checkRefs(d.kind, d.body, c);
   }
   d.updatedAt = c.now;
-  if (JSON.stringify(d).length > BUILDER_LIMITS.draftBytes) throw new Refuse(413, `That draft is over ${BUILDER_LIMITS.draftBytes / 1024} KB.`, "too-big");
+  const max = d.kind === "episode" ? BUILDER_LIMITS.episodeBytes : BUILDER_LIMITS.draftBytes;
+  if (JSON.stringify(d).length > max) throw new Refuse(413, `That draft is over ${max / 1024} KB.`, "too-big");
   await saveDraft(c.store.builder!, d);
   return { res: savedReply(d, c), entity: { type: d.kind, id: d.id } };
 }
