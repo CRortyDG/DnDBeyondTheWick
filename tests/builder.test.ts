@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it } from "vitest";
 import { handleApi } from "@/server/api";
 import { sha256 } from "@/server/auth";
-import { BUILDER_LIMITS, handleBuilder } from "@/server/builder";
+import { BUILDER_LIMITS, FORWARDED_HEADERS, handleBuilder } from "@/server/builder";
 import { execute, viewFor } from "@/server/game";
 import { createMemoryStore, type MemoryStore } from "@/server/store";
 import { seedGame } from "@/shared/seed";
@@ -665,6 +665,10 @@ describe("maps", () => {
     expect((await call(KEY, "update_my_draft", { draft_id: b.data.draft_id, changes: { url: "https://evil.example/x.jpg" } })).status).toBe(400);
     await dm("/api/builder-admin/approve", { ids: [b.data.draft_id] });
     expect((await state()).scenes.find((x) => x.label === "woods")?.map?.grid).toBeUndefined();
+  });
+
+  it("the Worker passes the map headers on to the room", () => {
+    for (const h of ["x-builder-name", "x-builder-grid", "x-builder-note", "x-builder-entry", "x-builder-alt"]) expect(FORWARDED_HEADERS).toContain(h);
   });
 
   it("show in the review row with its size", () => {

@@ -15,7 +15,7 @@ import { GameRoom } from "./room";
 import { Registry } from "./registry";
 import { adminDeps, registry } from "./admin";
 import { handleAdmin, isAdminPath } from "@/server/admin";
-import { BATCH_HEADER, COUNTRY_HEADER, PICTURE_ALT_HEADER, PICTURE_ENTRY_HEADER } from "@/server/builder";
+import { COUNTRY_HEADER, FORWARDED_HEADERS } from "@/server/builder";
 import { carriesBuilderKey, parseBuilderAuth } from "@/server/builderKeys";
 import { DailyCounter, DEFAULT_ROOM_CALLS_PER_DAY, isDailyRefusal, secondsToUtcMidnight, type StorageAnswer, type StorageAsk } from "@/server/spend";
 
@@ -209,7 +209,7 @@ async function builderDoor(req: Request, env: Env, ctx: ExecutionContext, ip: st
     return json({ ok: false, error: "Send a Worldbuilder key (cfb_...) in the Authorization header.", code: "bad-key" }, 401);
   }
   const headers = new Headers();
-  for (const h of ["Authorization", "Content-Type", "Content-Length", BATCH_HEADER, PICTURE_ENTRY_HEADER, PICTURE_ALT_HEADER]) {
+  for (const h of FORWARDED_HEADERS) {
     const v = req.headers.get(h);
     if (v) headers.set(h, v);
   }

@@ -87,6 +87,9 @@ const PICTURE_TYPES: Record<string, "jpg" | "png" | "webp"> = { "image/jpeg": "j
 /** A random id the MCP server picks once per run, so the review queue can group one chat's drafts. */
 export const BATCH_HEADER = "x-builder-batch";
 
+/** The request headers the Worker passes on to the campaign room. A header the builder ops read must be listed here, or it never arrives. */
+export const FORWARDED_HEADERS: readonly string[] = ["Authorization", "Content-Type", "Content-Length", BATCH_HEADER, PICTURE_ENTRY_HEADER, PICTURE_ALT_HEADER, MAP_NAME_HEADER, MAP_GRID_HEADER, MAP_NOTE_HEADER];
+
 const READ_OPS = ["get_overview", "search", "get_entry", "list_characters", "list_threads", "list_beats", "list_my_drafts"] as const;
 const WRITE_OPS = [
   "create_entry",
