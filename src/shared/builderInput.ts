@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import { monsterBody } from "./combatSchema";
+import { beatBody } from "./commands";
 import { AREAS_MAX, DM_TEXT_MAX, FACT_MAX, HINT_MAX, NAME_MAX, PERSON_NOTE_MAX, SUMMARY_MAX, TITLE_MAX } from "./discovery";
 import { BEAT_TYPE_IDS, MONTH_RE } from "./story";
 import { fillRanges, TABLE_DICE, TABLE_KIND_IDS, TABLE_NAME_MAX, TABLE_ROW_MAX, TABLE_ROWS_MAX } from "./tables";
@@ -15,7 +16,7 @@ import type { BuilderOp, BuilderRef, SuggestTarget } from "./builderOps";
 import type { Stage } from "./types";
 
 /** Everything a builder key can create. */
-export const DRAFT_KINDS = ["entry", "fact", "link", "thread", "beat", "flyer", "monster", "table", "suggestion", "picture", "map"] as const;
+export const DRAFT_KINDS = ["entry", "fact", "link", "thread", "beat", "flyer", "monster", "table", "suggestion", "picture", "map", "episode"] as const;
 export type DraftKind = (typeof DRAFT_KINDS)[number];
 export type DraftStatus = "pending" | "approved" | "rejected" | "withdrawn";
 
@@ -151,6 +152,32 @@ export const tableInput = z
     const r = fillRanges(t.die, t.rows);
     if ("error" in r) ctx.addIssue({ code: "custom", message: r.error, path: ["rows"] });
   });
+/**
+ * A run sheet (episode): beats in play order, each with read-aloud boxes, notes,
+ * checks, branches and TV actions (title cards are "show" or "stinger" actions),
+ * and storyboard beats to place in it (ids or pending beat drafts).
+ */
+export const episodeInput = z
+  .object({
+    title: line(160),
+    beats: z
+      .array(
+        z
+          .object({
+            title: line(160),
+            read_aloud: z.array(txt(6000)).max(40).optional(),
+            notes: z.array(txt(4000)).max(200).optional(),
+            checks: beatBody.shape.checks.optional(),
+            branches: beatBody.shape.branches.optional(),
+            actions: beatBody.shape.actions.optional(),
+            story_beats: z.array(refId).max(20).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(60, "At most 60 beats."),
+  })
+  .strict();
 /** A suggestion: the value is checked against the field once the target is known (see suggestValue). */
 export const suggestInput = z.object({ target_id: gameId, field: z.string().max(40), value: z.unknown(), reason: line(600) }).strict();
 
@@ -208,6 +235,7 @@ export const DRAFT_SCHEMAS = {
   flyer: flyerInput,
   monster: monsterInput,
   table: tableInput,
+  episode: episodeInput,
 } as const;
 export type CreatableKind = keyof typeof DRAFT_SCHEMAS;
 
@@ -308,6 +336,7 @@ export function draftRefs(d: Pick<Draft, "kind" | "body">): string[] {
   if (d.kind === "link") return [b.a, b.b];
   if (d.kind === "beat") return [b.thread];
   if (d.kind === "picture") return [b.entry];
+  if (d.kind === "episode") return [...new Set(((d.body as z.infer<typeof episodeInput>).beats ?? []).flatMap((x) => x.story_beats ?? []))];
   return [];
 }
 
@@ -417,6 +446,18 @@ export function draftToOp(d: Draft, stage: Stage): BuilderOp {
     case "picture": {
       const b = d.body as unknown as PictureBody;
       return { ...head, kind: "picture", entry: ref(b.entry), url: b.url, ...(b.alt ? { alt: b.alt } : {}) };
+    }
+    case "episode": {
+      const b = d.body as z.infer<typeof episodeInput>;
+      return {
+        ...head,
+        kind: "episode",
+        title: b.title,
+        beats: b.beats.map((x) => ({
+          beat: { title: x.title, ...(x.read_aloud?.length ? { readAloud: x.read_aloud } : {}), notes: x.notes ?? [], checks: x.checks ?? [], branches: x.branches ?? [], actions: x.actions ?? [] },
+          stories: (x.story_beats ?? []).map(ref),
+        })),
+      };
     }
     case "map": {
       const b = d.body as unknown as MapBody;

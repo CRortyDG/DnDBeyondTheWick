@@ -77,7 +77,7 @@ function withParents(ids: string[], pending: Map<string, Draft>, made: Map<strin
     chosen.set(id, d);
   };
   ids.forEach(add);
-  const rank: Record<string, number> = { entry: 0, thread: 0, fact: 1, link: 1, beat: 1, flyer: 2, monster: 2, table: 2, suggestion: 3 };
+  const rank: Record<string, number> = { entry: 0, thread: 0, fact: 1, link: 1, beat: 1, flyer: 2, monster: 2, table: 2, map: 2, picture: 3, suggestion: 3, episode: 4 };
   return [...chosen.values()].sort((a, b) => rank[a.kind] - rank[b.kind] || a.createdAt - b.createdAt);
 }
 

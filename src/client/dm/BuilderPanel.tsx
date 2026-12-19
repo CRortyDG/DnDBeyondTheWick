@@ -126,6 +126,7 @@ const SECTIONS: { key: string; label: string; one: string; test: (d: ReviewDraft
   { key: "link", label: "Links", one: "Link", test: (d) => d.kind === "link" },
   { key: "picture", label: "Pictures", one: "Picture", test: (d) => d.kind === "picture" },
   { key: "map", label: "Maps", one: "Map", test: (d) => d.kind === "map" },
+  { key: "episode", label: "Episodes", one: "Episode", test: (d) => d.kind === "episode" },
   { key: "suggestion", label: "Suggested changes", one: "Suggested change", test: (d) => d.kind === "suggestion" },
 ];
 const sectionOf = (d: ReviewDraft) => SECTIONS.find((s) => s.test(d)) ?? SECTIONS[3];
@@ -213,6 +214,10 @@ export function rowText(d: ReviewDraft): { title: string; aside: string; sub: st
       return { title: str(b.target_name) || d.title, aside: `change ${label(str(b.field)).toLowerCase()}`, sub: str(b.reason) };
     case "picture":
       return { title: d.refs[0] ? `Picture of ${refName(d.refs[0])}` : "Picture", aside: "", sub: str(b.alt) };
+    case "episode": {
+      const beats = Array.isArray(b.beats) ? (b.beats as { title?: string }[]) : [];
+      return { title: d.title, aside: plural(beats.length, "beat"), sub: beats.map((x) => x.title ?? "").filter(Boolean).slice(0, 4).join(" · ") };
+    }
     case "map":
       return { title: `Map: ${str(b.name)}`, aside: typeof b.cols === "number" && typeof b.rows === "number" ? `${b.cols} × ${b.rows} squares` : "no grid", sub: str(b.note) };
     default:
@@ -309,7 +314,7 @@ export function DraftRow({
 /** Fields players can come to see (once you reveal them), and ones only the DM sees. */
 const PLAYER_FIELDS = ["nickname", "summary", "hint", "areas", "display_name", "body", "posted_by", "reward_gp", "reward_kind", "renown", "renown_points", "description", "goal"];
 const DM_FIELDS = ["secret", "wants", "knows", "voice", "dm_note", "dm_notes", "dm_adventure", "dm_loot", "dm_twists", "notes", "reason"];
-const SHOWN_ELSEWHERE = new Set([...HIDDEN_FIELDS, "kind", "name", "title", "facts", "rows", "die", "board", "type", "window", "reason"]);
+const SHOWN_ELSEWHERE = new Set([...HIDDEN_FIELDS, "kind", "name", "title", "facts", "rows", "die", "board", "type", "window", "reason", "beats"]);
 
 function Fields({ body, keys }: { body: Record<string, unknown>; keys: string[] }) {
   const has = (v: unknown) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length);
@@ -459,6 +464,25 @@ export function DraftDetail({
                   </ul>
                 </div>
               ) : null}
+            </section>
+          ) : null}
+          {draft.kind === "episode" && Array.isArray(b.beats) ? (
+            <section className="draft-group">
+              <h4>Beats</h4>
+              <ol className="rtable-rows">
+                {(b.beats as { title: string; read_aloud?: string[]; notes?: string[]; actions?: { type: string }[]; story_beats?: string[] }[]).map((x, i) => (
+                  <li key={i}>
+                    <span className="rtable-range">{i + 1}</span>
+                    <span>
+                      <b>{x.title}</b>
+                      {x.read_aloud?.length ? <span className="row-sub"> {x.read_aloud[0]}</span> : null}
+                      <span className="note">
+                        {[x.notes?.length ? plural(x.notes.length, "note") : "", x.actions?.length ? `TV: ${x.actions.map((a) => a.type).join(", ")}` : "", x.story_beats?.length ? plural(x.story_beats.length, "story beat") : ""].filter(Boolean).join(" · ")}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
             </section>
           ) : null}
           {draft.kind === "table" && Array.isArray(b.rows) ? (

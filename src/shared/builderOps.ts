@@ -5,6 +5,8 @@
 // Also: which fields a suggested change may touch, and how to read a field's
 // current value (for the before/after diff and the "changed since" check).
 
+import type { z } from "zod";
+import type { beatBody } from "./commands";
 import type { MonsterBody } from "./bulkImport";
 import type { GameState, MadeBy, Stage, StoryBeatType, StoryThreadKind, TableDie, TableKind } from "./types";
 import { entriesOf } from "./discovery";
@@ -104,7 +106,9 @@ type OpBody =
   /** A picture the builder uploaded, for an entry (one in the game or one approved alongside). */
   | { kind: "picture"; entry: BuilderRef; url: string; alt?: string }
   /** A map image the builder uploaded: becomes a Map scene, gridded when cols/rows are given. */
-  | { kind: "map"; name: string; url: string; cols?: number; rows?: number; note?: string };
+  | { kind: "map"; name: string; url: string; cols?: number; rows?: number; note?: string }
+  /** A run sheet, with storyboard beats (real or approved alongside) placed in its beats. */
+  | { kind: "episode"; title: string; beats: { beat: z.infer<typeof beatBody>; stories: BuilderRef[] }[] };
 
 export type BuilderOp = { draft: string; label: string } & OpBody;
 
@@ -127,6 +131,7 @@ export function madeIndex(g: GameState): Map<string, { type: string; id: string 
   for (const m of monstersOf(g)) add("monster", m.id, m.madeBy);
   for (const t of tablesOf(g)) add("table", t.id, t.madeBy);
   for (const sc of g.scenes) add("map", sc.id, sc.madeBy);
+  for (const ep of g.episodes ?? []) add("episode", ep.id, ep.madeBy);
   return out;
 }
 

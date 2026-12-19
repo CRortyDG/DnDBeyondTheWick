@@ -116,6 +116,7 @@ approving fails and asks you to look again.
 | `create_flyer` | Job flyer or notice, never pinned |
 | `create_monster_template` | Monster template |
 | `create_random_table` | d4–d100 table |
+| `create_episode` | A whole run sheet: beats with read-aloud, notes, checks, branches, TV actions (title card = `stinger`) and storyboard beats placed in them |
 | `suggest_change` | Edit one text field of existing content, as a diff |
 | `upload_picture` | A portrait or picture (JPEG, PNG or WebP, up to 3 MB) for an entry or an entry draft; approving puts it on the entry |
 | `upload_map` | A map image (up to 3 MB) with a name and optional grid ("38x13"); approving adds it to Maps as a Map scene |
@@ -129,7 +130,7 @@ or other tools that could carry outside text into your campaign.
 
 Per key: 20 calls a minute, 600 reads an hour, 200 writes an hour, 1,000 writes
 a day, and at most 300 drafts waiting for review per campaign. A draft is at most
-16 KB and a request at most 64 KB. All text is cleaned of control characters and
+16 KB (an episode 60 KB) and a request at most 64 KB. All text is cleaned of control characters and
 shown as plain text.
 
 ## 9. Activity
